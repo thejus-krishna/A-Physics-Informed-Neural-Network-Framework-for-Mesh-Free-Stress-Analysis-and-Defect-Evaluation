@@ -1,0 +1,170 @@
+import numpy as np
+import matplotlib.pyplot as plt
+from scipy.integrate import cumulative_trapezoid
+
+def main():
+    print("Numerical Solution")
+    print("DETERMINATION OF STRESSES AND DISPLACEMENTS IN A THIN ANNULAR DISK SUBJECTED TO DIAMETRAL COMPRESSION Yu.V.Tokovyy, K.-M. Hung,and  C.-C. Ma")
+    # user for inputs
+    try:
+
+        D1 = float(input("Enter inner DIAMETER D1 in mm [Press Enter for 10.0]: ") or 10.0)
+        D2 = float(input("Enter outer DIAMETER D2 in mm [Press Enter for 50.0]: ") or 50.0)
+        p = float(input("Enter applied pressure (p) in MPa [Press Enter for 500.0]: ") or 500.0)
+        E_GPa = float(input("Enter Young's Modulus (E) in GPa [Press Enter for 3.0]: ") or 3.0)
+        nu = float(input("Enter Poisson's Ratio (nu) [Press Enter for 0.35]: ") or 0.35)
+    except ValueError:
+        print("Invalid input detected. Using default values.")
+        D1, D2, p, E_GPa, nu = 10.0, 50.0, 500.0, 3.0, 0.35
+
+    # Parameters
+    R1 = D1 / 2.0
+    R2 = D2 / 2.0
+    load_angle_deg = 5.0
+    n_terms = 50
+
+    E = E_GPa * 1000.0  # Convert GPa to MPa
+    k = np.float64(R1 / R2)
+    load_angle_rad = np.radians(load_angle_deg)
+    p_pi = p / np.pi
+
+    print(f"Using Inner Radius (R1) = {R1} mm")
+    print(f"Using Outer Radius (R2) = {R2} mm")
+    print("Calculating 2D polar stresses and true deformations")
+
+    # Create Native Polar Grid
+    r_res, phi_res = 200, 361
+    r_arr = np.linspace(R1, R2, r_res)
+    phi_arr = np.linspace(0, 2 * np.pi, phi_res)
+    R, Phi = np.meshgrid(r_arr, phi_arr)
+    rho = R / R2
+    rho_1d = r_arr / R2
+
+    # Initialize zeroth-order terms (Stresses)
+    sigma_r = - ((rho**2 - k**2) / (1 - k**2)) * (2 * load_angle_rad / rho**2)
+    sigma_phi = - ((rho**2 + k**2) / (1 - k**2)) * (2 * load_angle_rad / rho**2)
+    sigma_rphi = np.zeros_like(rho)
+
+    # Calculate exact zeroth-order boundary displacement at the hole
+    sig_r_0_1d = - ((rho_1d**2 - k**2) / (1 - k**2)) * (2 * load_angle_rad / rho_1d**2) * p_pi
+    sig_phi_0_1d = - ((rho_1d**2 + k**2) / (1 - k**2)) * (2 * load_angle_rad / rho_1d**2) * p_pi
+    e_phi_0_1d = (sig_phi_0_1d - nu * sig_r_0_1d) / E
+
+    U_R1_phi = np.full_like(phi_arr, R1 * e_phi_0_1d[0])
+
+    # Sum the Fourier series
+    dr = r_arr[1] - r_arr[0]
+
+    with np.errstate(over='ignore', invalid='ignore'):
+        for m in range(1, n_terms + 1):
+
+            k_2m_diff = k**(2*m) - k**(-2*m)
+            den = 4 * m**2 * (1 - k**2)**2 - k**2 * k_2m_diff**2
+
+            A_m = (k**(2*(1+m)) * k_2m_diff - 2*m*(1 - k**2)) / den
+            B_m = (2*m*(1 - k**2) - k**(2*(1-m)) * k_2m_diff) / den
+
+            R_m = ((2*(m+1)*rho**(-2*m) - (2*m+1)*k**2 * rho**(-2*(1+m)) - k**(2*(1-2*m))*rho**(-2*(1-m))) * A_m
+                 - (2*(m-1)*rho**(2*m) - (2*m-1)*k**2 * rho**(-2*(1-m)) + k**(2*(1+2*m))*rho**(-2*(1+m))) * B_m)
+
+            Phi_m = (((2*m+1)*k**2 * rho**(-2*(1+m)) - 2*(m-1)*rho**(-2*m) + k**(2*(1-2*m))*rho**(-2*(1-m))) * A_m
+                   - ((2*m-1)*k**2 * rho**(-2*(1-m)) - 2*(m+1)*rho**(2*m) - k**(2*(1+2*m))*rho**(-2*(1+m))) * B_m)
+
+            S_m = ((2*m*rho**(-2*m) - (2*m+1)*k**2 * rho**(-2*(1+m)) + k**(2*(1-2*m))*rho**(-2*(1-m))) * A_m
+                 + (2*m*rho**(2*m) - (2*m-1)*k**2 * rho**(-2*(1-m)) - k**(2*(1+2*m))*rho**(-2*(1+m))) * B_m)
+
+            term_multiplier = ((-1)**m / m) * np.sin(2*m*load_angle_rad)
+
+            sigma_r += term_multiplier * R_m * np.cos(2*m*Phi)
+            sigma_phi += term_multiplier * Phi_m * np.cos(2*m*Phi)
+            sigma_rphi += term_multiplier * S_m * np.sin(2*m*Phi)
+
+            # Analytical Boundary Condition Calculation
+            R_m_1d = ((2*(m+1)*rho_1d**(-2*m) - (2*m+1)*k**2 * rho_1d**(-2*(1+m)) - k**(2*(1-2*m))*rho_1d**(-2*(1-m))) * A_m
+                 - (2*(m-1)*rho_1d**(2*m) - (2*m-1)*k**2 * rho_1d**(-2*(1-m)) + k**(2*(1+2*m))*rho_1d**(-2*(1+m))) * B_m)
+
+            Phi_m_1d = (((2*m+1)*k**2 * rho_1d**(-2*(1+m)) - 2*(m-1)*rho_1d**(-2*m) + k**(2*(1-2*m))*rho_1d**(-2*(1-m))) * A_m
+                   - ((2*m-1)*k**2 * rho_1d**(-2*(1-m)) - 2*(m+1)*rho_1d**(2*m) - k**(2*(1+2*m))*rho_1d**(-2*(1+m))) * B_m)
+
+            sig_r_m = (term_multiplier * p_pi) * R_m_1d
+            sig_phi_m = (term_multiplier * p_pi) * Phi_m_1d
+
+            e_r_m = (sig_r_m - nu * sig_phi_m) / E
+            e_phi_m = (sig_phi_m - nu * sig_r_m) / E
+
+            de_phi_m_dr_R1 = (-3*e_phi_m[0] + 4*e_phi_m[1] - e_phi_m[2]) / (2*dr)
+            C_m = (R1 / (1 - 4*m**2)) * (e_r_m[0] - R1 * de_phi_m_dr_R1)
+
+            U_R1_phi += C_m * np.cos(2*m*phi_arr)
+
+    # Scale total stresses to the applied pressure
+    sigma_r *= p_pi
+    sigma_phi *= p_pi
+    sigma_rphi *= p_pi
+
+    # Calculate True Directional Deformations
+    e_r = (sigma_r - nu * sigma_phi) / E
+    e_phi = (sigma_phi - nu * sigma_r) / E
+
+    u_r_true = U_R1_phi[:, np.newaxis] + cumulative_trapezoid(e_r, x=r_arr, axis=1, initial=0)
+
+    du_phi_dphi = R * e_phi - u_r_true
+    u_phi_true = cumulative_trapezoid(du_phi_dphi, x=phi_arr, axis=0, initial=0)
+
+    # Define the 5 plots
+    plots = [
+        (sigma_r, r"Radial Stress ($\sigma_r$)", "MPa"),
+        (sigma_phi, r"Circumferential Stress ($\sigma_\phi$)", "MPa"),
+        (sigma_rphi, r"Shear Stress ($\sigma_{r\phi}$)", "MPa"),
+        (u_r_true, r"Radial Deformation ($u_r$)", "mm"),
+        (u_phi_true, r"Circumferential Deformation ($u_\phi$)", "mm")
+    ]
+
+    # Print results
+
+    print("Minimum and Maximum Values of Result")
+    print("."*60)
+    for data, title, unit in plots:
+        val_min = np.nanmin(data)
+        val_max = np.nanmax(data)
+        clean_title = title.split(' (')[0]
+        print(f"{clean_title:30} | Min: {val_min:11.4e} {unit} | Max: {val_max:11.4e} {unit}")
+    print("."*60 + "\n")
+
+    # Plotting
+    fig, axes = plt.subplots(2, 3, figsize=(20, 12), subplot_kw={'projection': 'polar'})
+    axes = axes.flatten()
+    cmap = 'jet'
+
+    for i, (data, title, unit) in enumerate(plots):
+        ax = axes[i]
+        c = ax.pcolormesh(Phi, R, data, cmap=cmap, shading='auto')
+        ax.set_title(title, fontsize=16, pad=25)
+
+        ax.set_ylim(0, R2 * 1.05)
+        ax.set_yticks([R1, R2])
+        ax.set_yticklabels([f'D={D1}', f'D={D2}'])
+        ax.set_rorigin(-R1 * 0.1)
+
+        cb = fig.colorbar(c, ax=ax, fraction=0.046, pad=0.08)
+        cb.ax.tick_params(labelsize=10)
+
+        val_min = np.nanmin(data)
+        val_max = np.nanmax(data)
+        info_text = f"Min: {val_min:.4e} {unit}\nMax: {val_max:.4e} {unit}"
+        ax.text(0.5, -0.22, info_text, transform=ax.transAxes, ha='center', va='top',
+                fontsize=12, bbox=dict(facecolor='white', alpha=0.9, edgecolor='gray', boxstyle='round,pad=0.5'))
+
+    axes[5].axis('off')
+
+    plt.suptitle(f"Analytical 2D Plane Stresses & True Deformations (p = {p} MPa)", fontsize=22, y=1.05)
+    plt.tight_layout()
+
+    filename = "Annular_Disk_Complete_Results.png"
+    plt.savefig(filename, dpi=300, bbox_inches='tight')
+    print(f"Plot saved to directory as '{filename}'.")
+
+    plt.show()
+
+if __name__ == "__main__":
+    main()
