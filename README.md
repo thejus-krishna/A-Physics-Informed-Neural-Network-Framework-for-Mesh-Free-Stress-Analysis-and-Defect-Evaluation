@@ -1,0 +1,1 @@
+# A-Physics-Informed-Neural-Network-Framework-for-Mesh-Free-Stress-Analysis-and-Defect-Evaluation
